@@ -1,0 +1,27 @@
+# ============================================================
+# PM2 CLIENT LOG COLLECTOR (Promtail)
+# ============================================================
+# Run this on your application servers using PM2.
+# Promtail reads the PM2 log files and ships them to the 
+# central Loki server.
+#
+# Before running, check config/promtail-config.yml to set Loki URL.
+#
+# Usage: docker compose up -d
+# ============================================================
+
+services:
+  promtail-pm2:
+    image: grafana/promtail:latest
+    container_name: promtail-pm2
+    restart: unless-stopped
+    volumes:
+      - ./config/promtail-config.yml:/etc/promtail/config.yml
+      - /root/.pm2/logs:/var/log/pm2:ro
+    networks:
+      - monitoring-agent
+    command: -config.file=/etc/promtail/config.yml
+
+networks:
+  monitoring-agent:
+    driver: bridge

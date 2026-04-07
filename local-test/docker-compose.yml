@@ -1,0 +1,111 @@
+# ============================================================
+# LOCAL TESTING — Runs everything on one machine
+# ============================================================
+# Simulates: 1 monitoring server + 1 PM2 server + 1 Docker server
+# All on localhost. No real servers needed for testing.
+# ============================================================
+
+networks:
+  monitoring:
+    driver: bridge
+
+services:
+
+  # ─────────────────────────────────────────
+  # MONITORING SERVER (Loki + Grafana)
+  # ─────────────────────────────────────────
+  loki:
+    image: grafana/loki:latest
+    container_name: loki
+    restart: unless-stopped
+    ports:
+      - "3100:3100"
+    volumes:
+      - ../server/loki/loki-config.yml:/etc/loki/local-config.yaml
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - monitoring
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    depends_on:
+      - loki
+    networks:
+      - monitoring
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin123
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ─────────────────────────────────────────
+  # PM2 SERVER SIMULATION (Promtail)
+  # ─────────────────────────────────────────
+  promtail-pm2:
+    image: grafana/promtail:latest
+    container_name: promtail-pm2
+    restart: unless-stopped
+    volumes:
+      - ../clients/promtail-pm2/config/promtail-config.yml:/etc/promtail/config.yml
+      - ./fake-pm2-logs:/var/log/pm2:ro
+    depends_on:
+      - loki
+    networks:
+      - monitoring
+    command: -config.file=/etc/promtail/config.yml
+
+  # ─────────────────────────────────────────
+  # DOCKER SERVER SIMULATION (Streaming)
+  # ─────────────────────────────────────────
+  test-nginx-server1:
+    image: nginx:latest
+    container_name: test-nginx-server1
+    restart: unless-stopped
+    ports:
+      - "8081:80"
+    logging:
+      driver: loki
+      options:
+        loki-url: "http://172.19.0.1:3100/loki/api/v1/push"
+        loki-external-labels: "container_name=test-nginx-server1,server=server-1"
+        loki-timeout: "10s"
+        keep-file: "false"
+    networks:
+      - monitoring
+
+  # ─────────────────────────────────────────
+  # LOG GENERATOR (creates fake PM2 logs)
+  # ─────────────────────────────────────────
+  log-generator:
+    image: alpine:latest
+    container_name: log-generator
+    restart: unless-stopped
+    volumes:
+      - ./fake-pm2-logs:/var/log/pm2
+    networks:
+      - monitoring
+    command: >
+      sh -c "
+        echo '[$(date)] INFO  Server started on port 3000' > /var/log/pm2/my-api-out.log &&
+        echo '[$(date)] INFO  Database connected' >> /var/log/pm2/my-api-out.log &&
+        while true; do
+          echo \"[$$(date)] INFO  Request processed in ${RANDOM}ms\" >> /var/log/pm2/my-api-out.log &&
+          if [ $$(($$RANDOM % 10)) -eq 0 ]; then
+            echo \"[$$(date)] ERROR  Connection timeout to database\" >> /var/log/pm2/my-api-error.log;
+          else
+            echo \"[$$(date)] INFO  Health check passed\" >> /var/log/pm2/my-api-error.log;
+          fi &&
+          sleep 2;
+        done
+      "

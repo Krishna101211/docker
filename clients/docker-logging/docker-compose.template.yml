@@ -1,0 +1,57 @@
+# ============================================================
+# DOCKER LOG STREAMING TEMPLATE
+# ============================================================
+#
+# This file is IDENTICAL on all 5 servers.
+# The ONLY difference is the .env file which sets SERVER_NAME.
+#
+# How it works:
+#   Docker sends logs directly to Loki (no Promtail needed).
+#   Each log line gets labeled with container_name and server.
+#
+# How to use:
+#   1. Copy this file to each server
+#   2. Edit the .env file on each server (set SERVER_NAME)
+#   3. Add your app services below with the logging config
+#   4. docker compose up -d
+# ============================================================
+
+x-logging: &loki-logging
+  driver: loki
+  options:
+    loki-url: "${LOKI_URL}"
+    loki-external-labels: "container_name={{.Name}},server=${SERVER_NAME}"
+    loki-timeout: "10s"
+    keep-file: "false"
+
+services:
+
+  # ─────────────────────────────────────────────
+  # EXAMPLE: Add your app containers here
+  # ─────────────────────────────────────────────
+  #
+  # Every container MUST have the logging section.
+  # Copy the logging block from the example below.
+  #
+
+  # nginx:
+  #   image: nginx:latest
+  #   container_name: nginx
+  #   restart: unless-stopped
+  #   ports:
+  #     - "80:80"
+  #   logging: *loki-logging
+
+  # redis:
+  #   image: redis:latest
+  #   container_name: redis
+  #   restart: unless-stopped
+  #   logging: *loki-logging
+
+  # postgres:
+  #   image: postgres:15
+  #   container_name: postgres
+  #   restart: unless-stopped
+  #   environment:
+  #     POSTGRES_PASSWORD: ${DB_PASSWORD}
+  #   logging: *loki-logging
